@@ -6,7 +6,6 @@ logger = logging.getLogger(__name__)
 
 
 class TaskPublisher:
-
     def __init__(self, connector: ProtocolConnector) -> None:
         self._connector = connector
 
