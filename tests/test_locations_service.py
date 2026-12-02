@@ -45,7 +45,6 @@ from tests.fakes import make_location, make_location_execute_mock, FakeSession
 from app.crud.common import filter_within_radius
 
 
-
 def test_normalize_text_values_handles_scalar_list_and_csv():
     assert _normalize_text_values("Ski") == ["ski"]
     assert _normalize_text_values("ski, Freeride") == ["ski", "freeride"]
