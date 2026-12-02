@@ -244,15 +244,10 @@ def test_admin_create_reference_commits_and_refreshes(monkeypatch):
     monkeypatch.setattr(session, "add", lambda obj: None)
     monkeypatch.setattr(session, "commit", session.commit)
 
-    async def fake_refresh(obj, attribute_names=None):
-        return None
-
-    monkeypatch.setattr(session, "refresh", fake_refresh)
-
     result = asyncio.run(admin_create_reference(session, Style, name="mountain"))
 
     assert result is not None
-    assert session.commits == 1
+    assert session.flushes == 1
 
 
 def test_admin_delete_reference_returns_true_when_deleted(monkeypatch):
@@ -272,12 +267,10 @@ def test_admin_delete_reference_returns_true_when_deleted(monkeypatch):
         "app.crud.references.get_reference_by_id", fake_get_reference_by_id
     )
     monkeypatch.setattr(session, "delete", fake_delete)
-    monkeypatch.setattr(session, "commit", session.commit)
 
     result = asyncio.run(admin_delete_reference(session, Style, 1))
 
     assert result is True
-    assert session.commits == 1
 
 
 def test_admin_delete_reference_returns_false_when_missing(monkeypatch):
@@ -297,27 +290,27 @@ def test_admin_delete_reference_returns_false_when_missing(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_admin_delete_reference_rolls_back_on_integrity_error(monkeypatch):
+async def test_delete_reference_rolls_back_on_integrity_error(monkeypatch):
     session = FakeSession()
-    style = make_reference(Style, id=1)
+    service = ReferenceService(session)
 
-    async def fake_get_reference_by_id(db, model, item_id):
-        return style
-
-    async def fake_delete(obj):
-        return None
+    async def fake_admin_delete_reference(db, model, item_id):
+        assert db is session
+        assert model is Style
+        assert item_id == 1
+        return True
 
     async def fake_commit():
         raise IntegrityError("DELETE", None, AsyncpgFKError())
 
     monkeypatch.setattr(
-        "app.crud.references.get_reference_by_id", fake_get_reference_by_id
+        "app.services.references.admin_delete_reference",
+        fake_admin_delete_reference,
     )
-    monkeypatch.setattr(session, "delete", fake_delete)
     monkeypatch.setattr(session, "commit", fake_commit)
 
     with pytest.raises(IntegrityError):
-        await admin_delete_reference(session, Style, 1)
+        await service._delete_reference(model=Style, item_id=1)
 
     assert session.rollbacks == 1
 
@@ -912,14 +905,13 @@ def test_admin_update_reference_commits_and_refreshes(monkeypatch):
     monkeypatch.setattr(
         "app.crud.references.get_reference_by_id", fake_get_reference_by_id
     )
-    monkeypatch.setattr(session, "commit", session.commit)
-    monkeypatch.setattr(session, "refresh", fake_refresh)
+    monkeypatch.setattr(session, "flush", session.flush)
 
     result = asyncio.run(admin_update_reference(session, Style, 1, name="new"))
 
     assert result is style
     assert style.name == "new"
-    assert session.commits == 1
+    assert session.flushes == 1
 
 
 def test_admin_update_reference_returns_none_when_missing(monkeypatch):
@@ -935,7 +927,7 @@ def test_admin_update_reference_returns_none_when_missing(monkeypatch):
     result = asyncio.run(admin_update_reference(session, Style, 999, name="new"))
 
     assert result is None
-    assert session.commits == 0
+    assert session.flushes == 0
 
 
 @pytest.mark.asyncio

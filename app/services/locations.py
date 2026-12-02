@@ -4,7 +4,6 @@ import logging
 from decimal import Decimal
 
 from fastapi import Depends, HTTPException, status
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud.locations import (

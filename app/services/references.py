@@ -524,21 +524,22 @@ class ReferenceService:
             )
             if not deleted:
                 logger.warning(
-                    "Deletion is failed, %s with id %s not found", model.__name__, item_id
+                    "Deletion is failed, %s with id %s not found",
+                    model.__name__,
+                    item_id,
                 )
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"{model.__name__} not found",
                 )
             await self.commit()
-            logger.info("%s with id %s was successfully deleted", model.__name__, item_id)
-        except IntegrityError as exc:
+            logger.info(
+                "%s with id %s was successfully deleted", model.__name__, item_id
+            )
+        except IntegrityError:
             await self.rollback()
             logger.exception("Failed to delete %s, id: %s", model.__name__, item_id)
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Failed to delete."
-            ) from exc
+            raise
 
     async def commit(self) -> None:
         await self.session.commit()
