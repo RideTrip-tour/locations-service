@@ -475,7 +475,7 @@ async def admin_create_location(
     new_location.levels_rel = levels_rel or []
 
     session.add(new_location)
-    await session.commit()
+    await session.flush()
 
     result = await session.execute(
         select(Location)
@@ -535,7 +535,8 @@ async def admin_update_location(
     if not location_in.model_fields_set:
         return location
 
-    await session.commit()
+    await session.flush()
+
     result = await session.execute(
         select(Location)
         .options(*load_location_options())
@@ -545,22 +546,23 @@ async def admin_update_location(
     return result.scalar_one()
 
 
-async def admin_delete_location_by_id(session: AsyncSession, location_id: int) -> bool:
-    """
-    Удаляет локацию по id.
-    Возвращает True если удален, иначе False.
-    """
+# DEPRICATED
+# async def admin_delete_location_by_id(session: AsyncSession, location_id: int) -> bool:
+#     """
+#     Удаляет локацию по id.
+#     Возвращает True если удален, иначе False.
+#     """
 
-    result = await session.execute(select(Location).where(Location.id == location_id))
-    location = result.scalar_one_or_none()
+#     result = await session.execute(select(Location).where(Location.id == location_id))
+#     location = result.scalar_one_or_none()
 
-    if not location:
-        return False
+#     if not location:
+#         return False
 
-    await session.delete(location)
-    await session.commit()
+#     await session.delete(location)
+#     await session.commit()
 
-    return True
+#     return True
 
 
 async def admin_delete_location_by_id_without_commit(

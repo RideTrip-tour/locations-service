@@ -4,6 +4,7 @@ import logging
 from decimal import Decimal
 
 from fastapi import Depends, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud.locations import (
@@ -213,10 +214,12 @@ class LocationService:
         await self._ensure_relations_exist(location_in)
         try:
             location = await admin_create_location(self.session, location_in)
+            await self.commit()
         except CityNotFoundError as exc:
             logger.exception(
                 "Location creation failed, city with id: %s not found", exc.city_id
             )
+            await self.rollback()
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"City with id {exc.city_id} not found.",
@@ -232,10 +235,12 @@ class LocationService:
             updated_location = await admin_update_location(
                 self.session, location_id, location_in
             )
+            await self.commit()
         except CityNotFoundError as e:
             logger.exception(
                 "Location update failed, city with id: %s not found", e.city_id
             )
+            await self.rollback()
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"City with id {e.city_id} not found.",
@@ -265,20 +270,26 @@ class LocationService:
                 "Location with id %s was deleted from session",
                 location_id,
             )
+            await self.commit()
             await self.task_publisher.delete_favorite_locations(location_id=location_id)
             logger.info(
                 "Task for deleting favorite location %s was successfully published",
                 location_id,
             )
-            await self.session.commit()
         except Exception:
-            await self.session.rollback()
+            await self.rollback()
             logger.exception(
                 "Failed to delete location with id %s. Transaction rolled back",
                 location_id,
             )
             raise
         logger.info("Location with id %s was successfully deleted", location_id)
+
+    async def commit(self) -> None:
+        await self.session.commit()
+
+    async def rollback(self) -> None:
+        await self.session.rollback()
 
 
 def get_location_service(

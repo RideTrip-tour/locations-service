@@ -299,7 +299,9 @@ class ReferenceService:
                 country_id=country_id,
                 border=border_element,
             )
+            await self.commit()
         except IntegrityError as exc:
+            await self.rollback()
             raise integrity_error_to_http(
                 exc=exc,
                 action="creation",
@@ -322,7 +324,9 @@ class ReferenceService:
                 region_id=region_id,
                 coords=make_coords(latitude=latitude, longitude=longitude),
             )
+            await self.commit()
         except IntegrityError as exc:
+            await self.rollback()
             raise integrity_error_to_http(
                 exc=exc,
                 action="creation",
@@ -336,7 +340,9 @@ class ReferenceService:
     async def _create_reference(self, model: type[ModelT], name: str) -> ReferenceRead:
         try:
             item = await admin_create_reference(self.session, model=model, name=name)
+            await self.commit()
         except IntegrityError as exc:
+            await self.rollback()
             raise integrity_error_to_http(
                 exc=exc, action="creation", item_name=name, base_model=model
             ) from exc
@@ -377,8 +383,10 @@ class ReferenceService:
             updated_item = await admin_update_reference(
                 self.session, model=model, item_id=item_id, **fields
             )
+            await self.commit()
         except IntegrityError as exc:
             parent_id = fields.get("region_id") or fields.get("country_id")
+            await self.rollback()
             raise integrity_error_to_http(
                 exc=exc,
                 action="update",
@@ -510,18 +518,33 @@ class ReferenceService:
             ) from exc
 
     async def _delete_reference(self, model: type[ModelT], item_id: int) -> None:
-        deleted = await admin_delete_reference(
-            self.session, model=model, item_id=item_id
-        )
-        if not deleted:
-            logger.warning(
-                "Deletion is failed, %s with id %s not found", model.__name__, item_id
+        try:
+            deleted = await admin_delete_reference(
+                self.session, model=model, item_id=item_id
             )
+            if not deleted:
+                logger.warning(
+                    "Deletion is failed, %s with id %s not found", model.__name__, item_id
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"{model.__name__} not found",
+                )
+            await self.commit()
+            logger.info("%s with id %s was successfully deleted", model.__name__, item_id)
+        except IntegrityError as exc:
+            await self.rollback()
+            logger.exception("Failed to delete %s, id: %s", model.__name__, item_id)
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"{model.__name__} not found",
-            )
-        logger.info("%s with id %s was successfully deleted", model.__name__, item_id)
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Failed to delete."
+            ) from exc
+
+    async def commit(self) -> None:
+        await self.session.commit()
+
+    async def rollback(self) -> None:
+        await self.session.rollback()
 
 
 def get_reference_service(

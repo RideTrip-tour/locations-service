@@ -197,12 +197,7 @@ async def admin_create_reference(
 ) -> ModelT:
     item = model(**fields)
     session.add(item)
-    try:
-        await session.commit()
-    except IntegrityError:
-        await session.rollback()
-        raise
-    await session.refresh(item)
+    await session.flush()
     return item
 
 
@@ -217,8 +212,7 @@ async def admin_update_reference(
         return None
     for field, value in fields.items():
         setattr(item, field, value)
-    await session.commit()
-    await session.refresh(item)
+    await session.flush()
     return item
 
 
@@ -232,11 +226,6 @@ async def admin_delete_reference(
         return False
 
     await session.delete(item)
-    try:
-        await session.commit()
-    except IntegrityError:
-        await session.rollback()
-        raise
     return True
 
 
