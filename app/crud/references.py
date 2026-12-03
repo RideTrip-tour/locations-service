@@ -6,7 +6,6 @@ from typing import Any
 from geoalchemy2 import Geometry
 from geoalchemy2.functions import ST_X, ST_Y
 from sqlalchemy import Select, cast, func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer, joinedload
 
@@ -197,12 +196,7 @@ async def admin_create_reference(
 ) -> ModelT:
     item = model(**fields)
     session.add(item)
-    try:
-        await session.commit()
-    except IntegrityError:
-        await session.rollback()
-        raise
-    await session.refresh(item)
+    await session.flush()
     return item
 
 
@@ -217,8 +211,7 @@ async def admin_update_reference(
         return None
     for field, value in fields.items():
         setattr(item, field, value)
-    await session.commit()
-    await session.refresh(item)
+    await session.flush()
     return item
 
 
@@ -232,11 +225,6 @@ async def admin_delete_reference(
         return False
 
     await session.delete(item)
-    try:
-        await session.commit()
-    except IntegrityError:
-        await session.rollback()
-        raise
     return True
 
 

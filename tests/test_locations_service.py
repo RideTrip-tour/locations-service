@@ -41,29 +41,8 @@ from app.schemas.admin import AdminLocationCreate, AdminLocationUpdate
 from app.services.locations import LocationService
 
 from app.exceptions import CityNotFoundError
-from tests.fakes import make_location, make_location_execute_mock
+from tests.fakes import make_location, make_location_execute_mock, FakeSession
 from app.crud.common import filter_within_radius
-
-
-class FakeSession:
-    def __init__(self):
-        self.commits = 0
-        self.rollbacks = 0
-
-    async def commit(self):
-        self.commits += 1
-
-    async def rollback(self):
-        self.rollbacks += 1
-
-    async def execute(self, statement):
-        raise AssertionError("FakeSession.execute should be monkeypatched")
-
-    def add(self, obj):
-        raise AssertionError("FakeSession.add should be monkeypatched")
-
-    async def refresh(self, obj, attribute_names=None):
-        raise AssertionError("FakeSession.refresh should be monkeypatched")
 
 
 def test_normalize_text_values_handles_scalar_list_and_csv():
@@ -582,7 +561,7 @@ def test_admin_create_location_links_styles_and_levels(monkeypatch):
 
     monkeypatch.setattr(session, "execute", fake_execute)
     monkeypatch.setattr(session, "add", lambda obj: None)
-    monkeypatch.setattr(session, "commit", session.commit)
+    monkeypatch.setattr(session, "flush", session.flush)
 
     result = asyncio.run(admin_create_location(session, location_in))
 
@@ -590,7 +569,7 @@ def test_admin_create_location_links_styles_and_levels(monkeypatch):
     assert result.city_id == 1
     assert result.styles_rel[0].style_id == 1
     assert result.levels_rel[0].level_id == 2
-    assert session.commits == 1
+    assert session.flushes == 1
 
 
 def test_admin_create_location_with_empty_lists(monkeypatch):
@@ -624,7 +603,7 @@ def test_admin_create_location_with_empty_lists(monkeypatch):
 
     monkeypatch.setattr(session, "execute", fake_execute)
     monkeypatch.setattr(session, "add", lambda obj: None)
-    monkeypatch.setattr(session, "commit", session.commit)
+    monkeypatch.setattr(session, "flush", session.flush)
 
     result = asyncio.run(admin_create_location(session, location_in))
 
@@ -633,7 +612,7 @@ def test_admin_create_location_with_empty_lists(monkeypatch):
     assert result.activities_rel == []
     assert result.styles_rel == []
     assert result.levels_rel == []
-    assert session.commits == 1
+    assert session.flushes == 1
 
 
 @pytest.mark.asyncio
@@ -741,7 +720,7 @@ async def test_admin_update_location_crud_updates_inactive_location(monkeypatch)
 
     assert result is location
     assert location.name == "Updated name"
-    assert session.commits == 1
+    assert session.flushes == 1
 
 
 @pytest.mark.asyncio
@@ -784,7 +763,7 @@ async def test_admin_update_location_refreshes_city_fields_after_city_change(
     assert result.city_rel.name == "Боярка"
     assert result.city_id == 67
     assert executed_statements[-1].get_execution_options()["populate_existing"] is True
-    assert session.commits == 1
+    assert session.flushes == 1
 
 
 @pytest.mark.asyncio
@@ -849,7 +828,7 @@ async def test_admin_update_location_returns_location_when_fields_set_is_empty(
     result = await crud_admin_update_location(session, 1, AdminLocationUpdate())
 
     assert result is location
-    assert session.commits == 0
+    assert session.flushes == 0
 
 
 @pytest.mark.asyncio
@@ -867,7 +846,7 @@ async def test_admin_update_location_returns_none_when_missing(monkeypatch):
         session, 999, AdminLocationUpdate(name="X")
     )
     assert result is None
-    assert session.commits == 0
+    assert session.flushes == 0
 
 
 @pytest.mark.asyncio
@@ -892,7 +871,7 @@ async def test_admin_update_location_updates_only_provided_fields(monkeypatch):
 
     assert result.name == "New"
     assert result.description == "Old desc"
-    assert session.commits == 1
+    assert session.flushes == 1
 
 
 @pytest.mark.asyncio
@@ -1020,7 +999,7 @@ def test_admin_create_location_computes_distance(monkeypatch):
 
     monkeypatch.setattr(session, "execute", fake_execute)
     monkeypatch.setattr(session, "add", lambda obj: None)
-    monkeypatch.setattr(session, "commit", session.commit)
+    monkeypatch.setattr(session, "flush", session.flush)
 
     result = asyncio.run(admin_create_location(session, location_in))
 
