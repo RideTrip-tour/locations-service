@@ -57,6 +57,7 @@ def test_run_seed_skips_when_already_loaded(monkeypatch, caplog):
         asyncio.run(geo_data.run_seed("postgresql+asyncpg://db/x", [COUNTRY_RU]))
 
     assert "already loaded, skipping" in caplog.text
+    assert "Force mode" not in caplog.text
 
 
 def test_run_seed_calls_steps_in_order(monkeypatch):
@@ -180,40 +181,6 @@ def test_run_seed_force_skips_is_in_db(monkeypatch, tmp_path, caplog):
     assert "already loaded" not in caplog.text
 
 
-def test_run_seed_without_force_checks_is_in_db(monkeypatch, tmp_path, caplog):
-    conn = FakeAsyncConn(scalars=[1, 1, 10, 50])
-
-    fake_data_dir = tmp_path / "geo_data"
-    fake_data_dir.mkdir()
-    monkeypatch.setattr(seed_constants, "DATA_DIR", fake_data_dir)
-
-    monkeypatch.setattr(
-        geo_data, "create_async_engine", lambda url: FakeAsyncEngine(conn)
-    )
-
-    async def noop(*_):
-        return None
-
-    monkeypatch.setattr(geo_data, "_download_files", noop)
-    monkeypatch.setattr(geo_data, "_load_country", noop)
-    monkeypatch.setattr(geo_data, "_load_regions", noop)
-    monkeypatch.setattr(geo_data, "_load_crimea_regions", noop)
-    monkeypatch.setattr(geo_data, "_load_cities", noop)
-    monkeypatch.setattr(geo_data, "_clean_staging", noop)
-
-    with caplog.at_level("INFO"):
-        asyncio.run(
-            geo_data.run_seed(
-                "postgresql+asyncpg://db/x",
-                [COUNTRY_RU],
-                force=False,
-            )
-        )
-
-    assert "already loaded, skipping" in caplog.text
-    assert "Force mode" not in caplog.text
-
-
 def test_run_seed_defaults_to_supported_countries(monkeypatch):
     conn = FakeAsyncConn(scalars=[1, None])
     seen = []
@@ -246,18 +213,16 @@ def test_is_in_db_true_when_all_present():
     assert asyncio.run(geo_data._is_in_db(conn, [COUNTRY_RU])) is True
 
 
-def test_is_in_db_false_when_country_missing():
-    conn = FakeAsyncConn(scalars=[None])
-    assert asyncio.run(geo_data._is_in_db(conn, [COUNTRY_RU])) is False
-
-
-def test_is_in_db_false_when_regions_missing():
-    conn = FakeAsyncConn(scalars=[1, 0])
-    assert asyncio.run(geo_data._is_in_db(conn, [COUNTRY_RU])) is False
-
-
-def test_is_in_db_false_when_cities_missing():
-    conn = FakeAsyncConn(scalars=[1, 10, 0])
+@pytest.mark.parametrize(
+    "scalars",
+    [
+        pytest.param([None], id="country-missing"),
+        pytest.param([1, 0], id="regions-missing"),
+        pytest.param([1, 10, 0], id="cities-missing"),
+    ],
+)
+def test_is_in_db_false_when_required_data_missing(scalars):
+    conn = FakeAsyncConn(scalars=scalars)
     assert asyncio.run(geo_data._is_in_db(conn, [COUNTRY_RU])) is False
 
 
@@ -423,15 +388,11 @@ def _collection(*geometries: dict | None) -> RegionBorder:
     )
 
 
-def test_make_coords_returns_wkb_point_with_srid_4326():
+def test_make_coords_returns_wkb_with_srid_and_correct_axis_order():
     coords = make_coords(latitude=43.5855, longitude=39.7231)
 
     assert isinstance(coords, WKBElement)
     assert coords.srid == 4326
-
-
-def test_make_coords_uses_longitude_as_x_and_latitude_as_y():
-    coords = make_coords(latitude=43.5855, longitude=39.7231)
 
     point = to_shape(coords)
     assert point.x == 39.7231
@@ -442,18 +403,11 @@ def test_single_polygon_feature_returns_multipolygon_wkt_with_srid_4326():
     collection = _collection(_square_polygon(0, 0))
 
     result = featurecollection_to_wkt_element(collection)
+    parsed = wkt_loads(result.data)
 
     assert isinstance(result, WKTElement)
     assert result.srid == 4326
     assert result.data.startswith("MULTIPOLYGON")
-
-
-def test_single_polygon_feature_wkt_contains_one_polygon():
-    collection = _collection(_square_polygon(0, 0))
-
-    result = featurecollection_to_wkt_element(collection)
-    parsed = wkt_loads(result.data)
-
     assert isinstance(parsed, ShapelyMultiPolygon)
     assert len(parsed.geoms) == 1
     assert parsed.geoms[0].area == 1.0

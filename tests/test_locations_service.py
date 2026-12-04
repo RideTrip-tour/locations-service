@@ -439,7 +439,7 @@ def test_apply_level_filter_joins_levels():
     assert "lower(levels.name) IN" in compiled
 
 
-def test_apply_location_filters_empty_activity_ids_match_no_locations():
+def test_apply_location_filters_empty_activity_ids_skip_filter():
     statement = apply_location_filters(select(Location), activity_id=[], is_active=True)
 
     compiled = str(statement.compile(dialect=postgresql.dialect()))
@@ -447,7 +447,7 @@ def test_apply_location_filters_empty_activity_ids_match_no_locations():
     assert "location_activities" not in compiled
 
 
-def test_apply_location_filters_empty_styles_match_no_locations():
+def test_apply_location_filters_empty_styles_skip_filter():
     statement = apply_location_filters(select(Location), styles=[], is_active=True)
 
     compiled = str(statement.compile(dialect=postgresql.dialect()))
@@ -456,7 +456,7 @@ def test_apply_location_filters_empty_styles_match_no_locations():
     assert "styles" not in compiled
 
 
-def test_apply_location_filters_empty_levels_match_no_locations():
+def test_apply_location_filters_empty_levels_skip_filter():
     statement = apply_location_filters(select(Location), levels=[], is_active=True)
 
     compiled = str(statement.compile(dialect=postgresql.dialect()))
@@ -599,7 +599,6 @@ def test_admin_create_location_with_empty_lists(monkeypatch):
         new_location=new_location,
         distance_m=0,
     )
-    print(fake_execute)
 
     monkeypatch.setattr(session, "execute", fake_execute)
     monkeypatch.setattr(session, "add", lambda obj: None)
