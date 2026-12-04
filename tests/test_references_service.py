@@ -77,165 +77,73 @@ from tests.fakes import FakeSession, make_location, make_reference
 def test_list_references_applies_search_and_pagination(monkeypatch):
     session = FakeSession()
     style = make_reference(Style, id=1, name="mountain")
+    statements = {}
 
     async def fake_scalar(statement):
+        statements["count"] = statement.compile(
+            dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+        )
         return 1
 
     async def fake_execute(statement):
+        statements["items"] = statement.compile(
+            dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+        )
         return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [style]))
 
     monkeypatch.setattr(session, "scalar", fake_scalar)
     monkeypatch.setattr(session, "execute", fake_execute)
 
     items, total = asyncio.run(
-        list_references(session, Style, name="mou", limit=10, offset=0)
+        list_references(session, Style, name="mou", limit=10, offset=5)
     )
 
     assert items == [style]
     assert total == 1
+    assert "LIMIT 10 OFFSET 5" in str(statements["items"])
+    assert "LIMIT" not in str(statements["count"])
 
 
-def test_list_references_without_search_returns_all(monkeypatch):
-    session = FakeSession()
-    level = make_reference(Level, id=2, name="pro")
-
-    async def fake_scalar(statement):
-        return 1
-
-    async def fake_execute(statement):
-        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [level]))
-
-    monkeypatch.setattr(session, "scalar", fake_scalar)
-    monkeypatch.setattr(session, "execute", fake_execute)
-
-    items, total = asyncio.run(list_references(session, Level))
-
-    assert items == [level]
-    assert total == 1
-
-
-def test_list_references_filters_by_single_id(monkeypatch):
-    session = FakeSession()
-    style = make_reference(Style, id=5, name="mountain")
-
-    async def fake_scalar(statement):
-        return 1
-
-    async def fake_execute(statement):
-        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [style]))
-
-    monkeypatch.setattr(session, "scalar", fake_scalar)
-    monkeypatch.setattr(session, "execute", fake_execute)
-
-    items, total = asyncio.run(list_references(session, Style, item_id=5))
-
-    assert items == [style]
-    assert total == 1
-
-
-def test_list_references_filters_by_id_list(monkeypatch):
-    session = FakeSession()
-    styles = [
-        make_reference(Style, id=1, name="mountain"),
-        make_reference(Style, id=2, name="sea"),
-    ]
-
-    async def fake_scalar(statement):
-        return 2
-
-    async def fake_execute(statement):
-        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: styles))
-
-    monkeypatch.setattr(session, "scalar", fake_scalar)
-    monkeypatch.setattr(session, "execute", fake_execute)
-
-    items, total = asyncio.run(list_references(session, Style, item_id=[1, 2]))
-
-    assert items == styles
-    assert total == 2
-
-
-def test_list_references_filters_by_name(monkeypatch):
+@pytest.mark.parametrize(
+    ("filters", "expected_conditions"),
+    [
+        ({}, ()),
+        ({"item_id": []}, ()),
+        ({"item_id": 5}, ("styles.id =",)),
+        ({"item_id": [1, 2]}, ("styles.id IN",)),
+        (
+            {"name": "mou", "item_id": [1, 2]},
+            ("styles.id IN", "lower(styles.name) LIKE"),
+        ),
+    ],
+)
+def test_list_references_applies_filters_to_items_and_count(
+    monkeypatch, filters, expected_conditions
+):
     session = FakeSession()
     style = make_reference(Style, id=1, name="mountain")
+    statements = {}
 
     async def fake_scalar(statement):
+        statements["count"] = str(statement.compile(dialect=None))
         return 1
 
     async def fake_execute(statement):
+        statements["items"] = str(statement.compile(dialect=None))
         return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [style]))
 
     monkeypatch.setattr(session, "scalar", fake_scalar)
     monkeypatch.setattr(session, "execute", fake_execute)
 
-    items, total = asyncio.run(list_references(session, Style, name="mou"))
+    items, total = asyncio.run(list_references(session, Style, **filters))
 
     assert items == [style]
     assert total == 1
-
-
-def test_list_references_combines_name_and_id(monkeypatch):
-    session = FakeSession()
-    style = make_reference(Style, id=1, name="mountain")
-
-    async def fake_scalar(statement):
-        return 1
-
-    async def fake_execute(statement):
-        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [style]))
-
-    monkeypatch.setattr(session, "scalar", fake_scalar)
-    monkeypatch.setattr(session, "execute", fake_execute)
-
-    items, total = asyncio.run(list_references(session, Style, name="mou", item_id=1))
-
-    assert items == [style]
-    assert total == 1
-
-
-def test_list_references_empty_id_list_returns_all(monkeypatch):
-    session = FakeSession()
-    style = make_reference(Style, id=1, name="mountain")
-
-    async def fake_scalar(statement):
-        return 1
-
-    async def fake_execute(statement):
-        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [style]))
-
-    monkeypatch.setattr(session, "scalar", fake_scalar)
-    monkeypatch.setattr(session, "execute", fake_execute)
-
-    items, total = asyncio.run(list_references(session, Style, item_id=[]))
-
-    assert items == [style]
-    assert total == 1
-
-
-def test_list_references_builds_where_for_name_and_id(monkeypatch):
-    session = FakeSession()
-    captured = {}
-
-    async def fake_scalar(statement):
-        captured["total_sql"] = str(statement.compile(dialect=None))
-        return 1
-
-    async def fake_execute(statement):
-        captured["sql"] = str(statement.compile(dialect=None))
-        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=list))
-
-    monkeypatch.setattr(session, "scalar", fake_scalar)
-    monkeypatch.setattr(session, "execute", fake_execute)
-
-    asyncio.run(list_references(session, Style, name="mou", item_id=[1, 2]))
-
-    sql = captured["sql"]
-    assert "styles.id IN" in sql
-    assert "lower(styles.name) LIKE" in sql
-
-    total_sql = captured["total_sql"]
-    assert "styles.id IN" in total_sql
-    assert "lower(styles.name) LIKE" in total_sql
+    for sql in statements.values():
+        for condition in expected_conditions:
+            assert condition in sql
+        if not expected_conditions:
+            assert "WHERE" not in sql
 
 
 def test_admin_create_reference_commits_and_refreshes(monkeypatch):
@@ -1890,22 +1798,7 @@ def test_list_regions_without_country_id(monkeypatch):
     assert captured["country_id"] is None
 
 
-def test_filter_within_radius_adds_st_dwithin():
-    statement = select(City)
-    result = filter_within_radius(
-        statement,
-        coords_column=City.coords,
-        latitude=54.79,
-        longitude=56.03,
-        radius=2000,
-    )
-
-    compiled = str(result.compile(dialect=postgresql.dialect()))
-    assert "ST_DWithin" in compiled
-    assert "cities.coords" in compiled
-
-
-def test_filter_within_radius_converts_km_to_meters():
+def test_filter_within_radius_adds_st_dwithin_and_converts_km_to_meters():
     statement = select(City)
     result = filter_within_radius(
         statement,
@@ -1920,6 +1813,8 @@ def test_filter_within_radius_converts_km_to_meters():
             dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
         )
     )
+    assert "ST_DWithin" in compiled
+    assert "cities.coords" in compiled
     assert "2000000" in compiled
 
 
@@ -2350,8 +2245,15 @@ async def test_list_city_by_country_only_city(monkeypatch):
     assert "lower(countries.name) LIKE" not in captured["sql"]
 
 
+@pytest.mark.parametrize(
+    "filters",
+    [
+        pytest.param({}, id="omitted"),
+        pytest.param({"country_name": "", "city_name": "   "}, id="empty"),
+    ],
+)
 @pytest.mark.asyncio
-async def test_list_city_by_country_without_filters(monkeypatch):
+async def test_list_city_by_country_without_effective_filters(monkeypatch, filters):
     session = FakeSession()
     city = make_reference(City, id=1, name="Уфа")
     captured = {}
@@ -2362,25 +2264,7 @@ async def test_list_city_by_country_without_filters(monkeypatch):
 
     monkeypatch.setattr(session, "execute", fake_execute)
 
-    await list_city_by_country(session)
-
-    assert "lower(countries.name) LIKE" not in captured["sql"]
-    assert "lower(cities.name) LIKE" not in captured["sql"]
-
-
-@pytest.mark.asyncio
-async def test_list_city_by_country_empty_string_no_filter(monkeypatch):
-    session = FakeSession()
-    city = make_reference(City, id=1, name="Уфа")
-    captured = {}
-
-    async def fake_execute(statement):
-        captured["sql"] = str(statement.compile(dialect=None))
-        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [city]))
-
-    monkeypatch.setattr(session, "execute", fake_execute)
-
-    await list_city_by_country(session, country_name="", city_name="   ")
+    await list_city_by_country(session, **filters)
 
     assert "lower(countries.name) LIKE" not in captured["sql"]
     assert "lower(cities.name) LIKE" not in captured["sql"]
