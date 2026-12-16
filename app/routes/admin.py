@@ -1,17 +1,15 @@
 from fastapi import APIRouter, status
 
 from app.routes.query_params import (
-    ActivityIdQuery,
     FKIdQuery,
     LimitQuery,
     LocationIdPath,
+    LocationListQueryDep,
     LocationServiceDep,
     OffsetQuery,
     ReferenceIdQuery,
     ReferenceNameQuery,
     ReferenceServiceDep,
-    SearchQuery,
-    StringListQuery,
     build_location_filters,
 )
 from app.schemas.admin import (
@@ -37,40 +35,14 @@ router = APIRouter(prefix="/api/admin/locations", tags=["Admin Locations"])
 @router.get("/", response_model=AdminLocationListResponse)
 async def get_list_locations(
     service: LocationServiceDep,
-    search: SearchQuery = None,
-    region: StringListQuery = None,
-    city: StringListQuery = None,
-    country: StringListQuery = None,
-    styles: StringListQuery = None,
-    levels: StringListQuery = None,
-    city_id: ReferenceIdQuery = None,
-    region_id: ReferenceIdQuery = None,
-    country_id: ReferenceIdQuery = None,
-    activity_id: ActivityIdQuery = None,
-    styles_id: ReferenceIdQuery = None,
-    levels_id: ReferenceIdQuery = None,
-    limit: LimitQuery = 20,
-    offset: OffsetQuery = 0,
+    query: LocationListQueryDep,
 ):
     """Return locations using multi-value filters with OR inside each field."""
-    filters = build_location_filters(
-        search=search,
-        region=region,
-        region_id=region_id,
-        city=city,
-        city_id=city_id,
-        country=country,
-        country_id=country_id,
-        activity_id=activity_id,
-        styles=styles,
-        styles_id=styles_id,
-        levels=levels,
-        levels_id=levels_id,
-    )
+    filters = build_location_filters(query)
     return await service.list_all_locations(
         filters,
-        limit=limit,
-        offset=offset,
+        limit=query.limit,
+        offset=query.offset,
     )
 
 

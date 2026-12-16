@@ -30,6 +30,7 @@ from app.crud.locations import (  # noqa E402
 from app.db.models import Location, LocationActivity, LocationLevel, LocationStyle
 from app.filters import LocationFilters
 from app.routes.query_params import (
+    LocationListQuery,
     _parse_int_ids,
     _parse_location_id,
     _split_query_values,
@@ -289,15 +290,11 @@ def test_read_locations_preserves_repeated_query_values():
 
     asyncio.run(
         read_locations(
-            search=None,
-            region=["Краснодарский край", "Карачаево-Черкесия"],
-            city=None,
-            country=None,
-            activity_id=[12, 15],
-            styles=["ski", "freeride"],
-            levels=None,
-            limit=20,
-            offset=0,
+            query=LocationListQuery(
+                region=["Краснодарский край", "Карачаево-Черкесия"],
+                activity_id=[12, 15],
+                styles=["ski", "freeride"],
+            ),
             service=service,
         )
     )
