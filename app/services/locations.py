@@ -18,6 +18,7 @@ from app.crud.locations import (
 )
 from app.db.database import get_async_session
 from app.exceptions import CityNotFoundError
+from app.filters import LocationFilters
 from app.publishers.dependencies import task_publisher
 from app.schemas.admin import (
     AdminLocationCreate,
@@ -30,9 +31,6 @@ from app.schemas.locations import (
     LocationRead,
     LocationWithinRadius,
 )
-
-StrFilter = str | list[str]
-IntFilter = int | list[int]
 
 logger = logging.getLogger("location_service")
 
@@ -58,35 +56,13 @@ class LocationService:
 
     async def list_locations(
         self,
+        filters: LocationFilters,
         *,
-        search: str | None = None,
-        region: StrFilter | None = None,
-        region_id: IntFilter | None = None,
-        city: StrFilter | None = None,
-        city_id: IntFilter | None = None,
-        country: StrFilter | None = None,
-        country_id: IntFilter | None = None,
-        activity_id: IntFilter | None = None,
-        styles: StrFilter | None = None,
-        styles_id: IntFilter | None = None,
-        levels: StrFilter | None = None,
-        levels_id: IntFilter | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> LocationListResponse:
         return await self._list_locations(
-            search=search,
-            region=region,
-            region_id=region_id,
-            city=city,
-            city_id=city_id,
-            country=country,
-            country_id=country_id,
-            activity_id=activity_id,
-            styles=styles,
-            styles_id=styles_id,
-            levels=levels,
-            levels_id=levels_id,
+            filters,
             is_active=True,
             limit=limit,
             offset=offset,
@@ -94,35 +70,13 @@ class LocationService:
 
     async def list_all_locations(
         self,
+        filters: LocationFilters,
         *,
-        search: str | None = None,
-        region: StrFilter | None = None,
-        region_id: IntFilter | None = None,
-        city: StrFilter | None = None,
-        city_id: IntFilter | None = None,
-        country: StrFilter | None = None,
-        country_id: IntFilter | None = None,
-        activity_id: IntFilter | None = None,
-        styles: StrFilter | None = None,
-        styles_id: IntFilter | None = None,
-        levels: StrFilter | None = None,
-        levels_id: IntFilter | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> LocationListResponse:
         return await self._list_locations(
-            search=search,
-            region=region,
-            region_id=region_id,
-            city=city,
-            city_id=city_id,
-            country=country,
-            country_id=country_id,
-            activity_id=activity_id,
-            styles=styles,
-            styles_id=styles_id,
-            levels=levels,
-            levels_id=levels_id,
+            filters,
             is_active=None,
             limit=limit,
             offset=offset,
@@ -170,37 +124,15 @@ class LocationService:
 
     async def _list_locations(
         self,
+        filters: LocationFilters,
         *,
-        search: str | None = None,
-        region: StrFilter | None = None,
-        region_id: IntFilter | None = None,
-        city: StrFilter | None = None,
-        city_id: IntFilter | None = None,
-        country: StrFilter | None = None,
-        country_id: IntFilter | None = None,
-        activity_id: IntFilter | None = None,
-        styles: StrFilter | None = None,
-        styles_id: IntFilter | None = None,
-        levels: StrFilter | None = None,
-        levels_id: IntFilter | None = None,
         is_active: bool | None = True,
         limit: int = 20,
         offset: int = 0,
     ) -> LocationListResponse:
         locations, total = await list_locations(
             self.session,
-            search=search,
-            region=region,
-            region_id=region_id,
-            city=city,
-            city_id=city_id,
-            country=country,
-            country_id=country_id,
-            activity_id=activity_id,
-            styles=styles,
-            styles_id=styles_id,
-            levels=levels,
-            levels_id=levels_id,
+            filters,
             is_active=is_active,
             limit=limit,
             offset=offset,

@@ -3,6 +3,7 @@ from typing import Annotated, Any
 from fastapi import Depends, HTTPException, Path, Query, status
 from pydantic import BeforeValidator
 
+from app.filters import LocationFilters
 from app.services.locations import LocationService, get_location_service
 from app.services.references import ReferenceService, get_reference_service
 
@@ -29,6 +30,38 @@ def _split_query_values(
                 )
             result.append(normalized)
     return result or None
+
+
+def build_location_filters(
+    *,
+    search: str | None = None,
+    region: list[str] | None = None,
+    region_id: list[int] | None = None,
+    city: list[str] | None = None,
+    city_id: list[int] | None = None,
+    country: list[str] | None = None,
+    country_id: list[int] | None = None,
+    activity_id: list[int] | None = None,
+    styles: list[str] | None = None,
+    styles_id: list[int] | None = None,
+    levels: list[str] | None = None,
+    levels_id: list[int] | None = None,
+) -> LocationFilters:
+    """Build normalized location filters from  query params."""
+    return LocationFilters(
+        search=search,
+        region=_split_query_values(region, max_length=255),
+        region_id=region_id,
+        city=_split_query_values(city, max_length=255),
+        city_id=city_id,
+        country=_split_query_values(country, max_length=120),
+        country_id=country_id,
+        activity_id=activity_id,
+        styles=_split_query_values(styles, max_length=120),
+        styles_id=styles_id,
+        levels=_split_query_values(levels, max_length=120),
+        levels_id=levels_id,
+    )
 
 
 def _parse_int_ids(values: Any, *, field_name: str = "id") -> list[int] | None:

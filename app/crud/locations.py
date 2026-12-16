@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, TypedDict
+from typing import Any
 
 from geoalchemy2.elements import WKBElement
 from geoalchemy2.functions import ST_Distance
@@ -22,12 +22,11 @@ from app.db.models import (
     Style,
 )
 from app.exceptions import CityNotFoundError
+from app.filters import IntFilter, LocationFilterOptions, LocationFilters, StrFilter
 from app.schemas.admin import AdminLocationCreate, AdminLocationUpdate
 from app.types import JunctionT
 from app.utils.geo import make_coords
 
-StrFilter = str | Sequence[str]
-IntFilter = int | Sequence[int]
 ScalarOrSeq = str | int | Sequence[str | int] | None
 
 
@@ -242,33 +241,22 @@ async def get_reference_options(session: AsyncSession) -> dict[str, set]:
 
 def apply_location_filters(
     statement: Select,
+    filters: LocationFilters,
     *,
-    search: str | None = None,
-    region: StrFilter | None = None,
-    region_id: IntFilter | None = None,
-    city: StrFilter | None = None,
-    city_id: IntFilter | None = None,
-    country: StrFilter | None = None,
-    country_id: IntFilter | None = None,
-    activity_id: IntFilter | None = None,
-    styles: StrFilter | None = None,
-    levels: StrFilter | None = None,
-    styles_id: IntFilter | None = None,
-    levels_id: IntFilter | None = None,
     is_active: bool | None = None,
 ):
     """Apply search and location filters, using OR inside fields and AND between fields."""
     statement = _add_geo_joins(
         statement=statement,
-        search=search,
-        region=region,
-        region_id=region_id,
-        city=city,
-        country=country,
-        country_id=country_id,
+        search=filters.search,
+        region=filters.region,
+        region_id=filters.region_id,
+        city=filters.city,
+        country=filters.country,
+        country_id=filters.country_id,
     )
-    if search:
-        pattern = f"%{search.strip()}%"
+    if filters.search:
+        pattern = f"%{filters.search.strip()}%"
         statement = statement.where(
             or_(
                 Location.name.ilike(pattern),
@@ -279,28 +267,28 @@ def apply_location_filters(
                 Location.description.ilike(pattern),
             )
         )
-    if region:
-        statement = _apply_text_filter(statement, Region.name, region)
-    if region_id:
-        statement = _apply_int_filter(statement, Region.id, region_id)
-    if city:
-        statement = _apply_text_filter(statement, City.name, city)
-    if city_id:
-        statement = _apply_int_filter(statement, Location.city_id, city_id)
-    if country:
-        statement = _apply_text_filter(statement, Country.name, country)
-    if country_id:
-        statement = _apply_int_filter(statement, Country.id, country_id)
-    if activity_id:
-        statement = _apply_activity_filter(statement, activity_id)
-    if styles:
-        statement = _apply_style_filter(statement, styles)
-    if styles_id:
-        statement = _apply_style_id_filter(statement, styles_id)
-    if levels:
-        statement = _apply_level_filter(statement, levels)
-    if levels_id:
-        statement = _apply_level_id_filter(statement, levels_id)
+    if filters.region:
+        statement = _apply_text_filter(statement, Region.name, filters.region)
+    if filters.region_id:
+        statement = _apply_int_filter(statement, Region.id, filters.region_id)
+    if filters.city:
+        statement = _apply_text_filter(statement, City.name, filters.city)
+    if filters.city_id:
+        statement = _apply_int_filter(statement, Location.city_id, filters.city_id)
+    if filters.country:
+        statement = _apply_text_filter(statement, Country.name, filters.country)
+    if filters.country_id:
+        statement = _apply_int_filter(statement, Country.id, filters.country_id)
+    if filters.activity_id:
+        statement = _apply_activity_filter(statement, filters.activity_id)
+    if filters.styles:
+        statement = _apply_style_filter(statement, filters.styles)
+    if filters.styles_id:
+        statement = _apply_style_id_filter(statement, filters.styles_id)
+    if filters.levels:
+        statement = _apply_level_filter(statement, filters.levels)
+    if filters.levels_id:
+        statement = _apply_level_id_filter(statement, filters.levels_id)
     if is_active is not None:
         statement = statement.where(Location.is_active.is_(is_active))
 
@@ -333,19 +321,8 @@ async def get_location_by_slug(session: AsyncSession, slug: str) -> Location | N
 
 async def list_locations(
     session: AsyncSession,
+    filters: LocationFilters,
     *,
-    search: str | None = None,
-    region: StrFilter | None = None,
-    region_id: IntFilter | None = None,
-    city: StrFilter | None = None,
-    city_id: IntFilter | None = None,
-    country: StrFilter | None = None,
-    country_id: IntFilter | None = None,
-    activity_id: IntFilter | None = None,
-    styles: StrFilter | None = None,
-    styles_id: IntFilter | None = None,
-    levels: StrFilter | None = None,
-    levels_id: IntFilter | None = None,
     is_active: bool | None = True,
     limit: int = 20,
     offset: int = 0,
@@ -353,18 +330,7 @@ async def list_locations(
     """Return a paginated filtered location list and the total matching count."""
     base_statement = apply_location_filters(
         select(Location).options(*load_location_options()),
-        search=search,
-        region=region,
-        region_id=region_id,
-        city=city,
-        city_id=city_id,
-        country=country,
-        country_id=country_id,
-        activity_id=activity_id,
-        styles=styles,
-        styles_id=styles_id,
-        levels=levels,
-        levels_id=levels_id,
+        filters,
         is_active=is_active,
     )
 
@@ -376,15 +342,6 @@ async def list_locations(
         offset=offset,
     )
     return list(result.scalars().all()), int(total or 0)
-
-
-class LocationFilterOptions(TypedDict):
-    regions: list[str]
-    cities: list[str]
-    countries: list[str]
-    activity_ids: list[int]
-    styles: list[str]
-    levels: list[str]
 
 
 async def list_location_filter_options(

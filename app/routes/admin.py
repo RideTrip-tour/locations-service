@@ -12,7 +12,7 @@ from app.routes.query_params import (
     ReferenceServiceDep,
     SearchQuery,
     StringListQuery,
-    _split_query_values,
+    build_location_filters,
 )
 from app.schemas.admin import (
     AdminCityCreate,
@@ -53,19 +53,22 @@ async def get_list_locations(
     offset: OffsetQuery = 0,
 ):
     """Return locations using multi-value filters with OR inside each field."""
-    return await service.list_all_locations(
+    filters = build_location_filters(
         search=search,
-        region=_split_query_values(region, max_length=255),
+        region=region,
         region_id=region_id,
-        city=_split_query_values(city, max_length=255),
+        city=city,
         city_id=city_id,
-        country=_split_query_values(country, max_length=120),
+        country=country,
         country_id=country_id,
         activity_id=activity_id,
-        styles=_split_query_values(styles, max_length=120),
+        styles=styles,
         styles_id=styles_id,
-        levels=_split_query_values(levels, max_length=120),
+        levels=levels,
         levels_id=levels_id,
+    )
+    return await service.list_all_locations(
+        filters,
         limit=limit,
         offset=offset,
     )
