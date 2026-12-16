@@ -9,8 +9,10 @@ from app.routes.query_params import (
     LongitudeQuery,
     OffsetQuery,
     RadiusQuery,
+    ReferenceIdQuery,
     SearchQuery,
     StringListQuery,
+    _parse_int_ids,
     _split_query_values,
 )
 from app.schemas.locations import (
@@ -30,9 +32,14 @@ async def read_locations(
     region: StringListQuery = None,
     city: StringListQuery = None,
     country: StringListQuery = None,
-    activity_id: ActivityIdQuery = None,
     styles: StringListQuery = None,
     levels: StringListQuery = None,
+    city_id: ReferenceIdQuery = None,
+    region_id: ReferenceIdQuery = None,
+    country_id: ReferenceIdQuery = None,
+    activity_id: ActivityIdQuery = None,
+    styles_id: ReferenceIdQuery = None,
+    levels_id: ReferenceIdQuery = None,
     limit: LimitQuery = 20,
     offset: OffsetQuery = 0,
 ):
@@ -40,11 +47,16 @@ async def read_locations(
     return await service.list_locations(
         search=search,
         region=_split_query_values(region, max_length=255),
+        region_id=region_id,
         city=_split_query_values(city, max_length=255),
+        city_id=city_id,
         country=_split_query_values(country, max_length=120),
+        country_id=country_id,
         activity_id=activity_id,
         styles=_split_query_values(styles, max_length=120),
+        styles_id=styles_id,
         levels=_split_query_values(levels, max_length=120),
+        levels_id=levels_id,
         limit=limit,
         offset=offset,
     )

@@ -98,6 +98,13 @@ def _apply_text_filter(statement: Select, field, value: StrFilter | None):
     return statement.where(func.lower(field).in_(values))
 
 
+def _apply_int_filter(statement: Select, field, value: IntFilter | None):
+    values = _normalize_int_values(value)
+    if not values:
+        return statement
+    return statement.where(field.in_(values))
+
+
 def _apply_activity_filter(
     statement: Select,
     value: IntFilter | None,
@@ -115,7 +122,7 @@ def _apply_style_filter(
     statement: Select,
     value: StrFilter | None,
 ):
-    """Apply filter via location_styles joined to styles."""
+    """Apply string filter via location_styles joined to styles."""
     return _apply_filter_via_junction_table(
         statement=statement,
         values=_normalize_text_values(value),
@@ -127,11 +134,26 @@ def _apply_style_filter(
     )
 
 
+def _apply_style_id_filter(
+    statement: Select,
+    value: IntFilter | None,
+):
+    """Apply int filter via location_styles joined to styles."""
+    return _apply_filter_via_junction_table(
+        statement=statement,
+        values=_normalize_int_values(value),
+        model=LocationStyle,
+        model_field=Style.id,
+        join_model=Style,
+        join_on=Style.id == LocationStyle.style_id,
+    )
+
+
 def _apply_level_filter(
     statement: Select,
     value: StrFilter | None,
 ):
-    """Apply filter via location_levels joined to levels."""
+    """Apply string filter via location_levels joined to levels."""
     return _apply_filter_via_junction_table(
         statement=statement,
         values=_normalize_text_values(value),
@@ -143,16 +165,33 @@ def _apply_level_filter(
     )
 
 
+def _apply_level_id_filter(
+    statement: Select,
+    value: IntFilter | None,
+):
+    """Apply int filter via location_levels joined to levels."""
+    return _apply_filter_via_junction_table(
+        statement=statement,
+        values=_normalize_int_values(value),
+        model=LocationLevel,
+        model_field=Level.id,
+        join_model=Level,
+        join_on=Level.id == LocationLevel.level_id,
+    )
+
+
 def _add_geo_joins(
     statement: Select,
     *,
     search: str | None = None,
     region: StrFilter | None = None,
+    region_id: IntFilter | None = None,
     city: StrFilter | None = None,
     country: StrFilter | None = None,
+    country_id: IntFilter | None = None,
 ):
     """Join city - region - country chain."""
-    if search or region or city or country:
+    if search or region or city or country or region_id or country_id:
         statement = (
             statement.join(City, City.id == Location.city_id)
             .join(Region, Region.id == City.region_id)
@@ -206,16 +245,27 @@ def apply_location_filters(
     *,
     search: str | None = None,
     region: StrFilter | None = None,
+    region_id: IntFilter | None = None,
     city: StrFilter | None = None,
+    city_id: IntFilter | None = None,
     country: StrFilter | None = None,
+    country_id: IntFilter | None = None,
     activity_id: IntFilter | None = None,
     styles: StrFilter | None = None,
     levels: StrFilter | None = None,
+    styles_id: IntFilter | None = None,
+    levels_id: IntFilter | None = None,
     is_active: bool | None = None,
 ):
     """Apply search and location filters, using OR inside fields and AND between fields."""
     statement = _add_geo_joins(
-        statement=statement, search=search, region=region, city=city, country=country
+        statement=statement,
+        search=search,
+        region=region,
+        region_id=region_id,
+        city=city,
+        country=country,
+        country_id=country_id,
     )
     if search:
         pattern = f"%{search.strip()}%"
@@ -231,16 +281,26 @@ def apply_location_filters(
         )
     if region:
         statement = _apply_text_filter(statement, Region.name, region)
+    if region_id:
+        statement = _apply_int_filter(statement, Region.id, region_id)
     if city:
         statement = _apply_text_filter(statement, City.name, city)
+    if city_id:
+        statement = _apply_int_filter(statement, Location.city_id, city_id)
     if country:
         statement = _apply_text_filter(statement, Country.name, country)
+    if country_id:
+        statement = _apply_int_filter(statement, Country.id, country_id)
     if activity_id:
         statement = _apply_activity_filter(statement, activity_id)
     if styles:
         statement = _apply_style_filter(statement, styles)
+    if styles_id:
+        statement = _apply_style_id_filter(statement, styles_id)
     if levels:
         statement = _apply_level_filter(statement, levels)
+    if levels_id:
+        statement = _apply_level_id_filter(statement, levels_id)
     if is_active is not None:
         statement = statement.where(Location.is_active.is_(is_active))
 
@@ -276,11 +336,16 @@ async def list_locations(
     *,
     search: str | None = None,
     region: StrFilter | None = None,
+    region_id: IntFilter | None = None,
     city: StrFilter | None = None,
+    city_id: IntFilter | None = None,
     country: StrFilter | None = None,
+    country_id: IntFilter | None = None,
     activity_id: IntFilter | None = None,
     styles: StrFilter | None = None,
+    styles_id: IntFilter | None = None,
     levels: StrFilter | None = None,
+    levels_id: IntFilter | None = None,
     is_active: bool | None = True,
     limit: int = 20,
     offset: int = 0,
@@ -290,11 +355,16 @@ async def list_locations(
         select(Location).options(*load_location_options()),
         search=search,
         region=region,
+        region_id=region_id,
         city=city,
+        city_id=city_id,
         country=country,
+        country_id=country_id,
         activity_id=activity_id,
         styles=styles,
+        styles_id=styles_id,
         levels=levels,
+        levels_id=levels_id,
         is_active=is_active,
     )
 

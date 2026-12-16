@@ -85,7 +85,7 @@ ReferenceIdQuery = Annotated[
     list[int] | None,
     BeforeValidator(_parse_int_ids),
     Query(
-        description="Reference ids. Supports repeated values and CSV, e.g. activity_id=1&activity_id=2 or 1,2."
+        description="Reference ids. Supports repeated values and CSV, e.g. id=1&id=2 or 1,2."
     ),
 ]
 FKIdQuery = Annotated[int | None, Query()]
