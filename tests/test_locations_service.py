@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
@@ -38,7 +39,7 @@ from app.routes.locations import (
     router,
 )
 from app.schemas.admin import AdminLocationCreate, AdminLocationUpdate
-from app.services.locations import LocationService
+from app.services.locations import LocationService, get_location_service
 
 from app.exceptions import CityNotFoundError
 from tests.fakes import make_location, make_location_execute_mock, FakeSession
@@ -364,6 +365,98 @@ def test_parse_location_id_rejects_values_above_int32_as_not_found():
 
     assert exc_info.value.status_code == 404
     assert exc_info.value.detail == "Location not found"
+
+
+@pytest.mark.parametrize(
+    ("path", "method_name"),
+    [
+        ("/api/locations", "list_locations"),
+        ("/api/admin/locations/", "list_all_locations"),
+    ],
+)
+def test_location_routes_parse_and_forward_multi_value_id_filters(path, method_name):
+    captured = {}
+
+    class FakeLocationService:
+        async def _list(self, **kwargs):
+            captured.update(kwargs)
+            return {"items": [], "total": 0, "limit": 20, "offset": 0}
+
+        async def list_locations(self, **kwargs):
+            return await self._list(**kwargs)
+
+        async def list_all_locations(self, **kwargs):
+            return await self._list(**kwargs)
+
+    app = FastAPI()
+    app.include_router(
+        router if method_name == "list_locations" else admin_location_router
+    )
+    app.dependency_overrides[get_location_service] = FakeLocationService
+
+    response = TestClient(app).get(
+        path,
+        params=[
+            ("city_id", "1, 2"),
+            ("city_id", "3"),
+            ("region_id", "4"),
+            ("country_id", "5,6"),
+            ("activity_id", "7,8"),
+            ("styles_id", "9, 10"),
+            ("levels_id", "11"),
+        ],
+    )
+
+    assert response.status_code == 200
+    assert captured == {
+        "search": None,
+        "region": None,
+        "region_id": [4],
+        "city": None,
+        "city_id": [1, 2, 3],
+        "country": None,
+        "country_id": [5, 6],
+        "activity_id": [7, 8],
+        "styles": None,
+        "styles_id": [9, 10],
+        "levels": None,
+        "levels_id": [11],
+        "limit": 20,
+        "offset": 0,
+    }
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["city_id=0", "region_id=-1", "styles_id=abc", "levels_id=1,nope"],
+)
+def test_location_id_filters_reject_invalid_values_with_422(query):
+    app = FastAPI()
+    app.include_router(router)
+
+    response = TestClient(app).get(f"/api/locations?{query}")
+
+    assert response.status_code == 422
+
+
+def test_apply_location_filters_supports_geo_and_reference_ids():
+    statement = apply_location_filters(
+        select(Location),
+        region_id=[1, 2],
+        city_id=[3, 4],
+        country_id=[5],
+        styles_id=[6, 7],
+        levels_id=[8, 9],
+    )
+    compiled = str(statement.compile(dialect=postgresql.dialect()))
+
+    assert "regions.id IN" in compiled
+    assert "locations.city_id IN" in compiled
+    assert "countries.id IN" in compiled
+    assert "styles.id IN" in compiled
+    assert "levels.id IN" in compiled
+    assert "location_styles" in compiled
+    assert "location_levels" in compiled
 
 
 def test_locations_openapi_keeps_activity_id_as_integer_array():

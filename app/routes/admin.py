@@ -12,7 +12,6 @@ from app.routes.query_params import (
     ReferenceServiceDep,
     SearchQuery,
     StringListQuery,
-    _parse_int_ids,
     _split_query_values,
 )
 from app.schemas.admin import (
