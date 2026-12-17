@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
@@ -27,7 +28,9 @@ from app.crud.locations import (  # noqa E402
     admin_delete_location_by_id_without_commit,
 )
 from app.db.models import Location, LocationActivity, LocationLevel, LocationStyle
+from app.filters import LocationFilters
 from app.routes.query_params import (
+    LocationListQuery,
     _parse_int_ids,
     _parse_location_id,
     _split_query_values,
@@ -38,7 +41,7 @@ from app.routes.locations import (
     router,
 )
 from app.schemas.admin import AdminLocationCreate, AdminLocationUpdate
-from app.services.locations import LocationService
+from app.services.locations import LocationService, get_location_service
 
 from app.exceptions import CityNotFoundError
 from tests.fakes import make_location, make_location_execute_mock, FakeSession
@@ -233,11 +236,11 @@ def test_list_locations_passes_multi_value_filters(monkeypatch):
     service = LocationService(session)
     location = make_location(id=1)
 
-    async def fake_list_locations(db, **kwargs):
+    async def fake_list_locations(db, filters, **kwargs):
         assert db is session
-        assert kwargs["region"] == ["Краснодарский край", "Карачаево-Черкесия"]
-        assert kwargs["styles"] == ["ski", "freeride"]
-        assert kwargs["activity_id"] == [12, 15]
+        assert filters.region == ["Краснодарский край", "Карачаево-Черкесия"]
+        assert filters.styles == ["ski", "freeride"]
+        assert filters.activity_id == [12, 15]
         assert kwargs["is_active"] is True
         return [location], 1
 
@@ -245,9 +248,11 @@ def test_list_locations_passes_multi_value_filters(monkeypatch):
 
     result = asyncio.run(
         service.list_locations(
-            region=["Краснодарский край", "Карачаево-Черкесия"],
-            styles=["ski", "freeride"],
-            activity_id=[12, 15],
+            LocationFilters(
+                region=["Краснодарский край", "Карачаево-Черкесия"],
+                styles=["ski", "freeride"],
+                activity_id=[12, 15],
+            )
         )
     )
 
@@ -259,14 +264,15 @@ def test_list_all_locations_does_not_filter_by_active_state(monkeypatch):
     service = LocationService(session)
     location = make_location(id=1, is_active=False)
 
-    async def fake_list_locations(db, **kwargs):
+    async def fake_list_locations(db, filters, **kwargs):
         assert db is session
+        assert isinstance(filters, LocationFilters)
         assert kwargs["is_active"] is None
         return [location], 1
 
     monkeypatch.setattr("app.services.locations.list_locations", fake_list_locations)
 
-    result = asyncio.run(service.list_all_locations())
+    result = asyncio.run(service.list_all_locations(LocationFilters()))
 
     assert result.total == 1
     assert result.items[0].is_active is False
@@ -275,7 +281,8 @@ def test_list_all_locations_does_not_filter_by_active_state(monkeypatch):
 def test_read_locations_preserves_repeated_query_values():
     service = SimpleNamespace()
 
-    async def fake_list_locations(**kwargs):
+    async def fake_list_locations(filters, **kwargs):
+        service.filters = filters
         service.kwargs = kwargs
         return SimpleNamespace()
 
@@ -283,22 +290,18 @@ def test_read_locations_preserves_repeated_query_values():
 
     asyncio.run(
         read_locations(
-            search=None,
-            region=["Краснодарский край", "Карачаево-Черкесия"],
-            city=None,
-            country=None,
-            activity_id=[12, 15],
-            styles=["ski", "freeride"],
-            levels=None,
-            limit=20,
-            offset=0,
+            query=LocationListQuery(
+                region=["Краснодарский край", "Карачаево-Черкесия"],
+                activity_id=[12, 15],
+                styles=["ski", "freeride"],
+            ),
             service=service,
         )
     )
 
-    assert service.kwargs["region"] == ["Краснодарский край", "Карачаево-Черкесия"]
-    assert service.kwargs["activity_id"] == [12, 15]
-    assert service.kwargs["styles"] == ["ski", "freeride"]
+    assert service.filters.region == ["Краснодарский край", "Карачаево-Черкесия"]
+    assert service.filters.activity_id == [12, 15]
+    assert service.filters.styles == ["ski", "freeride"]
 
 
 def test_list_filter_options(monkeypatch):
@@ -366,6 +369,107 @@ def test_parse_location_id_rejects_values_above_int32_as_not_found():
     assert exc_info.value.detail == "Location not found"
 
 
+@pytest.mark.parametrize(
+    ("path", "method_name"),
+    [
+        ("/api/locations", "list_locations"),
+        ("/api/admin/locations/", "list_all_locations"),
+    ],
+)
+def test_location_routes_parse_and_forward_multi_value_id_filters(path, method_name):
+    captured = {}
+
+    class FakeLocationService:
+        async def _list(self, filters, **kwargs):
+            captured["filters"] = filters
+            captured.update(kwargs)
+            return {"items": [], "total": 0, "limit": 20, "offset": 0}
+
+        async def list_locations(self, filters, **kwargs):
+            return await self._list(filters, **kwargs)
+
+        async def list_all_locations(self, filters, **kwargs):
+            return await self._list(filters, **kwargs)
+
+    app = FastAPI()
+    app.include_router(
+        router if method_name == "list_locations" else admin_location_router
+    )
+    app.dependency_overrides[get_location_service] = FakeLocationService
+
+    response = TestClient(app).get(
+        path,
+        params=[
+            ("region", "North, South"),
+            ("city", "Ski City"),
+            ("country", "Russia"),
+            ("styles", "ski, freeride"),
+            ("levels", "beginner"),
+            ("city_id", "1, 2"),
+            ("city_id", "3"),
+            ("region_id", "4"),
+            ("country_id", "5,6"),
+            ("activity_id", "7,8"),
+            ("styles_id", "9, 10"),
+            ("levels_id", "11"),
+        ],
+    )
+
+    assert response.status_code == 200
+    assert captured == {
+        "filters": LocationFilters(
+            region=["North", "South"],
+            region_id=[4],
+            city=["Ski City"],
+            city_id=[1, 2, 3],
+            country=["Russia"],
+            country_id=[5, 6],
+            activity_id=[7, 8],
+            styles=["ski", "freeride"],
+            styles_id=[9, 10],
+            levels=["beginner"],
+            levels_id=[11],
+        ),
+        "limit": 20,
+        "offset": 0,
+    }
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["city_id=0", "region_id=-1", "styles_id=abc", "levels_id=1,nope"],
+)
+def test_location_id_filters_reject_invalid_values_with_422(query):
+    app = FastAPI()
+    app.include_router(router)
+
+    response = TestClient(app).get(f"/api/locations?{query}")
+
+    assert response.status_code == 422
+
+
+def test_apply_location_filters_supports_geo_and_reference_ids():
+    statement = apply_location_filters(
+        select(Location),
+        LocationFilters(
+            region_id=[1, 2],
+            city_id=[3, 4],
+            country_id=[5],
+            styles_id=[6, 7],
+            levels_id=[8, 9],
+        ),
+    )
+    compiled = str(statement.compile(dialect=postgresql.dialect()))
+
+    assert "regions.id IN" in compiled
+    assert "locations.city_id IN" in compiled
+    assert "countries.id IN" in compiled
+    assert "styles.id IN" in compiled
+    assert "levels.id IN" in compiled
+    assert "location_styles" in compiled
+    assert "location_levels" in compiled
+
+
 def test_locations_openapi_keeps_activity_id_as_integer_array():
     app = FastAPI()
     app.include_router(router)
@@ -384,10 +488,12 @@ def test_locations_openapi_keeps_activity_id_as_integer_array():
 def test_apply_location_filters_uses_case_insensitive_filters_joins_geo():
     statement = apply_location_filters(
         select(Location),
-        region=["Краснодарский край", "Карачаево-Черкесия"],
-        activity_id=[1, 2],
-        styles=["mountain"],
-        levels=["Любитель"],
+        LocationFilters(
+            region=["Краснодарский край", "Карачаево-Черкесия"],
+            activity_id=[1, 2],
+            styles=["mountain"],
+            levels=["Любитель"],
+        ),
         is_active=True,
     )
 
@@ -414,7 +520,7 @@ def test_apply_location_filters_uses_case_insensitive_filters_joins_geo():
 def test_apply_style_filter_joins_styles():
     statement = apply_location_filters(
         select(Location),
-        styles=["mountain", "freeride"],
+        LocationFilters(styles=["mountain", "freeride"]),
     )
 
     compiled = str(statement.compile(dialect=postgresql.dialect()))
@@ -428,7 +534,7 @@ def test_apply_style_filter_joins_styles():
 def test_apply_level_filter_joins_levels():
     statement = apply_location_filters(
         select(Location),
-        levels=["Любитель"],
+        LocationFilters(levels=["Любитель"]),
     )
 
     compiled = str(statement.compile(dialect=postgresql.dialect()))
@@ -440,7 +546,9 @@ def test_apply_level_filter_joins_levels():
 
 
 def test_apply_location_filters_empty_activity_ids_skip_filter():
-    statement = apply_location_filters(select(Location), activity_id=[], is_active=True)
+    statement = apply_location_filters(
+        select(Location), LocationFilters(activity_id=[]), is_active=True
+    )
 
     compiled = str(statement.compile(dialect=postgresql.dialect()))
 
@@ -448,7 +556,9 @@ def test_apply_location_filters_empty_activity_ids_skip_filter():
 
 
 def test_apply_location_filters_empty_styles_skip_filter():
-    statement = apply_location_filters(select(Location), styles=[], is_active=True)
+    statement = apply_location_filters(
+        select(Location), LocationFilters(styles=[]), is_active=True
+    )
 
     compiled = str(statement.compile(dialect=postgresql.dialect()))
 
@@ -457,7 +567,9 @@ def test_apply_location_filters_empty_styles_skip_filter():
 
 
 def test_apply_location_filters_empty_levels_skip_filter():
-    statement = apply_location_filters(select(Location), levels=[], is_active=True)
+    statement = apply_location_filters(
+        select(Location), LocationFilters(levels=[]), is_active=True
+    )
 
     compiled = str(statement.compile(dialect=postgresql.dialect()))
 
@@ -468,9 +580,7 @@ def test_apply_location_filters_empty_levels_skip_filter():
 def test_apply_location_filters_empty_lists_keep_other_filters():
     statement = apply_location_filters(
         select(Location),
-        activity_id=[],
-        styles=[],
-        levels=[],
+        LocationFilters(activity_id=[], styles=[], levels=[]),
         is_active=False,
     )
 

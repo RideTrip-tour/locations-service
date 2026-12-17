@@ -1,18 +1,16 @@
 from fastapi import APIRouter, status
 
 from app.routes.query_params import (
-    ActivityIdQuery,
     FKIdQuery,
     LimitQuery,
     LocationIdPath,
+    LocationListQueryDep,
     LocationServiceDep,
     OffsetQuery,
     ReferenceIdQuery,
     ReferenceNameQuery,
     ReferenceServiceDep,
-    SearchQuery,
-    StringListQuery,
-    _split_query_values,
+    build_location_filters,
 )
 from app.schemas.admin import (
     AdminCityCreate,
@@ -37,27 +35,14 @@ router = APIRouter(prefix="/api/admin/locations", tags=["Admin Locations"])
 @router.get("/", response_model=AdminLocationListResponse)
 async def get_list_locations(
     service: LocationServiceDep,
-    search: SearchQuery = None,
-    region: StringListQuery = None,
-    city: StringListQuery = None,
-    country: StringListQuery = None,
-    activity_id: ActivityIdQuery = None,
-    styles: StringListQuery = None,
-    levels: StringListQuery = None,
-    limit: LimitQuery = 20,
-    offset: OffsetQuery = 0,
+    query: LocationListQueryDep,
 ):
     """Return locations using multi-value filters with OR inside each field."""
+    filters = build_location_filters(query)
     return await service.list_all_locations(
-        search=search,
-        region=_split_query_values(region, max_length=255),
-        city=_split_query_values(city, max_length=255),
-        country=_split_query_values(country, max_length=120),
-        activity_id=activity_id,
-        styles=_split_query_values(styles, max_length=120),
-        levels=_split_query_values(levels, max_length=120),
-        limit=limit,
-        offset=offset,
+        filters,
+        limit=query.limit,
+        offset=query.offset,
     )
 
 

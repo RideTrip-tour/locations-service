@@ -1,8 +1,10 @@
+from dataclasses import dataclass
 from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Path, Query, status
 from pydantic import BeforeValidator
 
+from app.filters import LocationFilters
 from app.services.locations import LocationService, get_location_service
 from app.services.references import ReferenceService, get_reference_service
 
@@ -85,7 +87,7 @@ ReferenceIdQuery = Annotated[
     list[int] | None,
     BeforeValidator(_parse_int_ids),
     Query(
-        description="Reference ids. Supports repeated values and CSV, e.g. activity_id=1&activity_id=2 or 1,2."
+        description="Reference ids. Supports repeated values and CSV, e.g. id=1&id=2 or 1,2."
     ),
 ]
 FKIdQuery = Annotated[int | None, Query()]
@@ -95,5 +97,44 @@ OffsetQuery = Annotated[int, Query(ge=0)]
 LatitudeQuery = Annotated[float, Query(ge=-90, le=90)]
 LongitudeQuery = Annotated[float, Query(ge=-180, le=180)]
 RadiusQuery = Annotated[float, Query(ge=0.001, description="In km.")]
+
+
+@dataclass
+class LocationListQuery:
+    search: SearchQuery = None
+    region: StringListQuery = None
+    city: StringListQuery = None
+    country: StringListQuery = None
+    styles: StringListQuery = None
+    levels: StringListQuery = None
+    city_id: ReferenceIdQuery = None
+    region_id: ReferenceIdQuery = None
+    country_id: ReferenceIdQuery = None
+    activity_id: ActivityIdQuery = None
+    styles_id: ReferenceIdQuery = None
+    levels_id: ReferenceIdQuery = None
+    limit: LimitQuery = 20
+    offset: OffsetQuery = 0
+
+
+LocationListQueryDep = Annotated[LocationListQuery, Depends()]
 LocationServiceDep = Annotated[LocationService, Depends(get_location_service)]
 ReferenceServiceDep = Annotated[ReferenceService, Depends(get_reference_service)]
+
+
+def build_location_filters(query: LocationListQuery) -> LocationFilters:
+    """Build normalized application filters from  query params."""
+    return LocationFilters(
+        search=query.search,
+        region=_split_query_values(query.region, max_length=255),
+        region_id=query.region_id,
+        city=_split_query_values(query.city, max_length=255),
+        city_id=query.city_id,
+        country=_split_query_values(query.country, max_length=120),
+        country_id=query.country_id,
+        activity_id=query.activity_id,
+        styles=_split_query_values(query.styles, max_length=120),
+        styles_id=query.styles_id,
+        levels=_split_query_values(query.levels, max_length=120),
+        levels_id=query.levels_id,
+    )
