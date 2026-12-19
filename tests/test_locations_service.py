@@ -5,11 +5,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from asyncpg.exceptions import UniqueViolationError as AsyncpgUniqueError
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import UniqueConstraint, select
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import IntegrityError
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -722,6 +724,52 @@ def test_admin_create_location_with_empty_lists(monkeypatch):
     assert result.styles_rel == []
     assert result.levels_rel == []
     assert session.flushes == 1
+
+
+def test_location_name_is_unique_within_city():
+    constraint = next(
+        constraint
+        for constraint in Location.__table__.constraints
+        if isinstance(constraint, UniqueConstraint)
+        and constraint.name == "uq_city_id_name"
+    )
+
+    assert [column.name for column in constraint.columns] == ["name", "city_id"]
+
+
+@pytest.mark.asyncio
+async def test_admin_create_location_returns_400_and_rolls_back_on_duplicate_name(
+    monkeypatch,
+):
+    session = FakeSession()
+    service = LocationService(session)
+    location_in = AdminLocationCreate(
+        name="Тест",
+        city_id=1,
+        latitude=43.6,
+        longitude=40.3,
+        activity_ids=[],
+        styles=[],
+        levels=[],
+    )
+
+    async def fake_ensure_relations(location_in):
+        return None
+
+    async def fake_admin_create_location(db, location_in):
+        raise IntegrityError("INSERT", None, AsyncpgUniqueError())
+
+    monkeypatch.setattr(service, "_ensure_relations_exist", fake_ensure_relations)
+    monkeypatch.setattr(
+        "app.services.locations.admin_create_location", fake_admin_create_location
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.admin_create_location(location_in)
+
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == "Location with name 'Тест' already exists"
+    assert session.rollbacks == 1
 
 
 @pytest.mark.asyncio
