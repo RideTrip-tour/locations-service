@@ -247,6 +247,16 @@ def test_load_regions_merges_russian_names(monkeypatch):
         [
             {"shapeISO": "RU-MOW", "shapeName": "Moscow", "geometry": "g1"},
             {"shapeISO": "RU-MOS", "shapeName": "Moscow Oblast", "geometry": "g2"},
+            {
+                "shapeISO": "RU-ALT",
+                "shapeName": "Altai Republic",
+                "geometry": "g3",
+            },
+            {
+                "shapeISO": "RU-EMPTY",
+                "shapeName": "Region without Russian name",
+                "geometry": "g4",
+            },
         ]
     )
     admin1 = FakeGeoDataFrame(
@@ -257,10 +267,17 @@ def test_load_regions_merges_russian_names(monkeypatch):
                 "iso_3166_2": "RU-MOS",
                 "name_ru": "Московская область",
             },
+            {"admin": "Russia", "iso_3166_2": "RU-EMPTY", "name_ru": "  "},
         ]
     )
 
     read_paths = []
+    staged_rows = []
+
+    def capture_staged_rows(self, table, engine, **kwargs):
+        staged_rows.extend(self.rows)
+
+    monkeypatch.setattr(FakeGeoDataFrame, "to_postgis", capture_staged_rows)
 
     def fake_read(path):
         read_paths.append(str(path))
@@ -280,6 +297,7 @@ def test_load_regions_merges_russian_names(monkeypatch):
 
     assert any("regions_ru.geojson" in p for p in read_paths)
     assert any("ne_10m_admin_1_states_provinces.shp" in p for p in read_paths)
+    assert len(staged_rows) == 2
     upsert_sql = next(
         sql
         for kind, sql, _ in conn.log
