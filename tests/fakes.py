@@ -94,9 +94,24 @@ class FakeSeries:
         )
 
 
+class FakeGeoDataFrameLoc:
+    def __init__(self, dataframe):
+        self.dataframe = dataframe
+
+    def __setitem__(self, key, value):
+        mask, column = key
+        for row, selected in zip(self.dataframe.rows, mask.values):
+            if selected:
+                row[column] = value
+
+
 class FakeGeoDataFrame:
     def __init__(self, rows):
         self.rows = [dict(r) for r in rows]
+
+    @property
+    def loc(self):
+        return FakeGeoDataFrameLoc(self)
 
     @property
     def columns(self):
@@ -136,6 +151,17 @@ class FakeGeoDataFrame:
             mask.append(v in seen)
             seen.add(v)
         return FakeSeries(mask)
+
+    def drop_duplicates(self, subset, keep="first"):
+        seen = set()
+        rows = []
+        for row in self.rows:
+            values = tuple(row.get(column) for column in subset)
+            if values in seen:
+                continue
+            seen.add(values)
+            rows.append(row)
+        return FakeGeoDataFrame(rows)
 
     def dropna(self, subset=None):
         keys = subset or self.columns

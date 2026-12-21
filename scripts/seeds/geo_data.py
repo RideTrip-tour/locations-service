@@ -153,6 +153,7 @@ async def _load_regions(database_url: str, country: dict[str, str]) -> None:
 
     ne = geopandas.read_file(regions_shp_path())
     ne_country = ne[ne["admin"] == country["name_en"]][["iso_3166_2", "name_ru"]]
+    ne_country.loc[ne_country["iso_3166_2"] == "RU-ALT", "name_ru"] = "Алтайский край"
 
     geo_data_frame = geo_data_frame.merge(
         ne_country,
@@ -161,19 +162,13 @@ async def _load_regions(database_url: str, country: dict[str, str]) -> None:
         how="left",
     )
 
-    geo_data_frame["name"] = geo_data_frame["name_ru"].fillna(
-        geo_data_frame["shapeName"]
+    geo_data_frame["name_ru"] = (
+        geo_data_frame["name_ru"].fillna("").astype(str).str.strip()
     )
-    geo_data_frame["name"] = geo_data_frame["name"].astype(str).str.strip()
-    dup_mask = geo_data_frame.duplicated("name", keep="first")
-    geo_data_frame["name"] = [
-        shape if dup else name
-        for name, shape, dup in zip(
-            geo_data_frame["name"].values,
-            geo_data_frame["shapeName"].values,
-            dup_mask.values,
-        )
-    ]
+    geo_data_frame = geo_data_frame[geo_data_frame["name_ru"] != ""]
+    geo_data_frame["name"] = geo_data_frame["name_ru"]
+
+    geo_data_frame = geo_data_frame.drop_duplicates(subset=["name"], keep="first")
 
     geo_data_frame = geo_data_frame[["name", "geometry"]]
     geo_data_frame = geo_data_frame.dropna(subset=["name", "geometry"])
