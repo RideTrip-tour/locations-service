@@ -4,6 +4,7 @@ import logging
 from decimal import Decimal
 
 from fastapi import Depends, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud.locations import (
@@ -17,6 +18,7 @@ from app.crud.locations import (
     list_locations_within_radius,
 )
 from app.db.database import get_async_session
+from app.db.models import Location
 from app.exceptions import CityNotFoundError
 from app.filters import LocationFilters
 from app.publishers.dependencies import task_publisher
@@ -31,6 +33,7 @@ from app.schemas.locations import (
     LocationRead,
     LocationWithinRadius,
 )
+from app.services.common import integrity_error_to_http
 
 logger = logging.getLogger("location_service")
 
@@ -184,6 +187,14 @@ class LocationService:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"City with id {exc.city_id} not found.",
+            ) from exc
+        except IntegrityError as exc:
+            await self.rollback()
+            raise integrity_error_to_http(
+                exc=exc,
+                action="creation",
+                item_name=location_in.name,
+                base_model=Location,
             ) from exc
         logger.info("Location with id %s was successfully created", location.id)
         return AdminLocationRead.model_validate(location)

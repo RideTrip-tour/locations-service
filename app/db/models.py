@@ -244,3 +244,5 @@ class Location(Base):
     @property
     def longitude(self) -> float:
         return _as_point(self.coords).x
+
+    __table_args__ = (UniqueConstraint("name", "city_id", name="uq_city_id_name"),)
