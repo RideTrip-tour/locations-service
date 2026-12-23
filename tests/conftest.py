@@ -3,14 +3,14 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from task_publisher import CeleryConnector
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.celery.app import Celery
-from app.publishers.connectors import CeleryConnector
-from app.publishers.task_publisher import TaskPublisher
+from app.publishers.task_publisher import LocationTaskPublisher
 from scripts.seeds import constants as seed_constants
 from scripts.seeds import geo_data
 from tests.fakes import (
@@ -68,10 +68,10 @@ def celery_connector(celery_app):
 
 @pytest.fixture
 def task_publisher(celery_connector):
-    TaskPublisher._instance = None
-    publisher = TaskPublisher(connector=celery_connector)
+    LocationTaskPublisher._instance = None
+    publisher = LocationTaskPublisher(connector=celery_connector)
     yield publisher
-    TaskPublisher._instance = None
+    LocationTaskPublisher._instance = None
 
 
 @pytest.fixture
