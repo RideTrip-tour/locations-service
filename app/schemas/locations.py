@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.mixins import PaginationMixin
 
@@ -20,6 +20,12 @@ class LocationBase(BaseModel):
     styles: list[str] = Field(default_factory=list)
     levels: list[str] = Field(default_factory=list)
     is_active: bool = True
+
+    @model_validator(mode="after")
+    def round_lat_lon(self):
+        self.latitude = round(self.latitude, 6)
+        self.longitude = round(self.longitude, 6)
+        return self
 
 
 class LocationRead(LocationBase):

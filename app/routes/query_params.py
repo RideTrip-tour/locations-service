@@ -4,11 +4,10 @@ from typing import Annotated, Any
 from fastapi import Depends, HTTPException, Path, Query, status
 from pydantic import BeforeValidator
 
+from app.constants import MAX_INT32
 from app.filters import LocationFilters
 from app.services.locations import LocationService, get_location_service
 from app.services.references import ReferenceService, get_reference_service
-
-MAX_INT32 = 2_147_483_647
 
 
 def _split_query_values(

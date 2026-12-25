@@ -2,15 +2,31 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Annotated
 
 from geojson_pydantic import Feature, FeatureCollection, MultiPolygon, Polygon
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictFloat,
+    StrictInt,
+    StringConstraints,
+    model_validator,
+)
 
+from app.constants import MAX_INT32, NAME_PATTERN
 from app.schemas.locations import LocationBase
 from app.schemas.mixins import PaginationMixin
 from app.schemas.references import ReferenceBase, ReferenceRead
 
 RegionBorder = FeatureCollection[Feature[Polygon | MultiPolygon, dict]]
+Name = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=255, pattern=NAME_PATTERN
+    ),
+]
 
 
 class AdminLocationBase(LocationBase):
@@ -31,8 +47,18 @@ class AdminLocationRead(LocationBase):
     updated_at: datetime
 
 
-class AdminLocationCreate(AdminLocationBase):
+class AdminLocationCreate(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+
+    name: Name
+    city_id: StrictInt = Field(ge=1, le=MAX_INT32)
+    description: str | None = Field(default=None, max_length=255)
+    latitude: StrictFloat = Field(ge=-90, le=90)
+    longitude: StrictFloat = Field(ge=-180, le=180)
+    activity_ids: list[int] = Field(default_factory=list)
+    styles: list[str] = Field(default_factory=list)
+    levels: list[str] = Field(default_factory=list)
+    is_active: bool = True
 
 
 class AdminLocationListResponse(PaginationMixin, BaseModel):
@@ -42,11 +68,11 @@ class AdminLocationListResponse(PaginationMixin, BaseModel):
 class AdminLocationUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: str | None = Field(default=None, min_length=1, max_length=255)
-    city_id: int | None = Field(default=None, ge=1)
-    description: str | None = None
-    latitude: float | None = Field(default=None, ge=-90, le=90)
-    longitude: float | None = Field(default=None, ge=-180, le=180)
+    name: Name | None = None
+    city_id: StrictInt | None = Field(default=None, ge=1, le=MAX_INT32)
+    description: str | None = Field(default=None, max_length=255)
+    latitude: StrictFloat | None = Field(default=None, ge=-90, le=90)
+    longitude: StrictFloat | None = Field(default=None, ge=-180, le=180)
     activity_ids: list[int] | None = Field(default=None)
     styles: list[str] | None = Field(default=None)
     levels: list[str] | None = Field(default=None)
