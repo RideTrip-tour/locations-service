@@ -17,7 +17,7 @@ from pydantic import (
 
 from app.constants import MAX_INT32, NAME_PATTERN
 from app.schemas.locations import LocationBase
-from app.schemas.mixins import PaginationMixin
+from app.schemas.mixins import PaginationMixin, RoundCoordinatesMixin
 from app.schemas.references import ReferenceBase, ReferenceRead
 
 RegionBorder = FeatureCollection[Feature[Polygon | MultiPolygon, dict]]
@@ -47,7 +47,7 @@ class AdminLocationRead(LocationBase):
     updated_at: datetime
 
 
-class AdminLocationCreate(BaseModel):
+class AdminLocationCreate(RoundCoordinatesMixin):
     model_config = ConfigDict(from_attributes=True)
 
     name: Name
@@ -65,7 +65,7 @@ class AdminLocationListResponse(PaginationMixin, BaseModel):
     items: list[AdminLocationRead]
 
 
-class AdminLocationUpdate(BaseModel):
+class AdminLocationUpdate(RoundCoordinatesMixin):
     model_config = ConfigDict(extra="forbid")
 
     name: Name | None = None

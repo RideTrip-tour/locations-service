@@ -833,14 +833,14 @@ VALID_ADMIN_LOCATION_CREATE = {
 }
 
 
-def test_admin_location_create_strips_name_and_keeps_coordinates():
+def test_admin_location_create_strips_name_and_rounds_coordinates():
     location = AdminLocationCreate(
         **{**VALID_ADMIN_LOCATION_CREATE, "name": "  Роза Хутор  "}
     )
 
     assert location.name == "Роза Хутор"
-    assert location.latitude == 43.1234567891
-    assert location.longitude == 40.9876543219
+    assert location.latitude == 43.123457
+    assert location.longitude == 40.987654
 
 
 def test_admin_location_create_accepts_boundary_values():
@@ -945,8 +945,8 @@ def test_admin_location_create_endpoint_returns_201_with_created_location():
 
     assert response.status_code == 201
     assert service.created.name == "Роза Хутор"
-    assert service.created.latitude == 43.1234567891
-    assert service.created.longitude == 40.9876543219
+    assert service.created.latitude == 43.123457
+    assert service.created.longitude == 40.987654
     body = response.json()
     assert body["name"] == "Роза Хутор"
     assert body["city_id"] == 1
@@ -992,6 +992,13 @@ def test_admin_location_update_schema_accepts_partial_data_and_pairs_coordinates
     update = AdminLocationUpdate(latitude=43.0, longitude=40.0)
     assert update.latitude == 43.0
     assert update.longitude == 40.0
+
+
+def test_admin_location_update_rounds_coordinates():
+    update = AdminLocationUpdate(latitude=43.1234567891, longitude=40.9876543219)
+
+    assert update.latitude == 43.123457
+    assert update.longitude == 40.987654
 
 
 def test_admin_location_update_openapi_exposes_patch_endpoint():
