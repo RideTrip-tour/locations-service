@@ -1,5 +1,6 @@
 import asyncio
 import sys
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,7 +43,11 @@ from app.routes.locations import (
     read_locations,
     router,
 )
-from app.schemas.admin import AdminLocationCreate, AdminLocationUpdate
+from app.schemas.admin import (
+    AdminLocationCreate,
+    AdminLocationRead,
+    AdminLocationUpdate,
+)
 from app.services.locations import LocationService, get_location_service
 
 from app.exceptions import CityNotFoundError
@@ -819,6 +824,161 @@ def test_admin_location_create_requires_city_id():
     assert "city_id" in exc_info.value.errors()[0]["loc"]
 
 
+VALID_ADMIN_LOCATION_CREATE = {
+    "name": "Роза Хутор",
+    "city_id": 1,
+    "description": "Горнолыжный курорт",
+    "latitude": 43.1234567891,
+    "longitude": 40.9876543219,
+}
+
+
+def test_admin_location_create_strips_name_and_rounds_coordinates():
+    location = AdminLocationCreate(
+        **{**VALID_ADMIN_LOCATION_CREATE, "name": "  Роза Хутор  "}
+    )
+
+    assert location.name == "Роза Хутор"
+    assert location.latitude == 43.123457
+    assert location.longitude == 40.987654
+
+
+def test_admin_location_create_accepts_boundary_values():
+    location = AdminLocationCreate(
+        **{
+            **VALID_ADMIN_LOCATION_CREATE,
+            "name": "а" * 255,
+            "city_id": 2_147_483_647,
+            "description": "а" * 255,
+            "latitude": 90.0,
+            "longitude": -180.0,
+        }
+    )
+
+    assert location.city_id == 2_147_483_647
+    assert len(location.description) == 255
+    assert location.latitude == 90.0
+    assert location.longitude == -180.0
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "error_type"),
+    [
+        ("name", "   ", "string_too_short"),
+        ("name", "Роза Хутор!", "string_pattern_mismatch"),
+        ("name", "а" * 256, "string_too_long"),
+        ("city_id", "1", "int_type"),
+        ("city_id", True, "int_type"),
+        ("city_id", 0, "greater_than_equal"),
+        ("city_id", 2_147_483_648, "less_than_equal"),
+        ("description", "а" * 256, "string_too_long"),
+        ("latitude", "90", "float_type"),
+        ("longitude", "40", "float_type"),
+        ("latitude", -90.5, "greater_than_equal"),
+        ("longitude", 180.5, "less_than_equal"),
+    ],
+)
+def test_admin_location_create_rejects_invalid_fields(field, value, error_type):
+    with pytest.raises(ValidationError) as exc_info:
+        AdminLocationCreate(**{**VALID_ADMIN_LOCATION_CREATE, field: value})
+
+    assert [(error["loc"], error["type"]) for error in exc_info.value.errors()] == [
+        ((field,), error_type)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "error_type"),
+    [
+        ("name", "   ", "string_too_short"),
+        ("name", "Роза Хутор!", "string_pattern_mismatch"),
+        ("city_id", "1", "int_type"),
+        ("city_id", True, "int_type"),
+        ("city_id", 2_147_483_648, "less_than_equal"),
+        ("description", "а" * 256, "string_too_long"),
+        ("latitude", "90", "float_type"),
+        ("longitude", "40", "float_type"),
+        ("unexpected", "field", "extra_forbidden"),
+    ],
+)
+def test_admin_location_update_rejects_invalid_fields(field, value, error_type):
+    with pytest.raises(ValidationError) as exc_info:
+        AdminLocationUpdate(**{field: value})
+
+    assert [(error["loc"], error["type"]) for error in exc_info.value.errors()] == [
+        ((field,), error_type)
+    ]
+
+
+class FakeAdminLocationCreateService:
+    def __init__(self):
+        self.created = None
+
+    async def admin_create_location(self, location_data):
+        self.created = location_data
+        return AdminLocationRead(
+            id=1,
+            name=location_data.name,
+            city_id=location_data.city_id,
+            description=location_data.description,
+            latitude=location_data.latitude,
+            longitude=location_data.longitude,
+            city="Сочи",
+            created_at=datetime(2024, 1, 1, tzinfo=UTC),
+            updated_at=datetime(2024, 1, 1, tzinfo=UTC),
+        )
+
+
+def _admin_location_create_app(service):
+    app = FastAPI()
+    app.include_router(admin_location_router)
+    app.dependency_overrides[get_location_service] = lambda: service
+    return app
+
+
+def test_admin_location_create_endpoint_returns_201_with_created_location():
+    service = FakeAdminLocationCreateService()
+
+    response = TestClient(_admin_location_create_app(service)).post(
+        "/api/admin/locations/", json=VALID_ADMIN_LOCATION_CREATE
+    )
+
+    assert response.status_code == 201
+    assert service.created.name == "Роза Хутор"
+    assert service.created.latitude == 43.123457
+    assert service.created.longitude == 40.987654
+    body = response.json()
+    assert body["name"] == "Роза Хутор"
+    assert body["city_id"] == 1
+    assert body["latitude"] == 43.123457
+    assert body["longitude"] == 40.987654
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("name", "   "),
+        ("name", "Роза Хутор!"),
+        ("city_id", "1"),
+        ("city_id", True),
+        ("city_id", 2_147_483_648),
+        ("description", "а" * 256),
+        ("latitude", "90"),
+        ("longitude", "40"),
+    ],
+)
+def test_admin_location_create_endpoint_returns_422_for_invalid_payload(field, value):
+    service = FakeAdminLocationCreateService()
+
+    response = TestClient(_admin_location_create_app(service)).post(
+        "/api/admin/locations/",
+        json={**VALID_ADMIN_LOCATION_CREATE, field: value},
+    )
+
+    assert response.status_code == 422
+    assert service.created is None
+
+
 def test_admin_location_update_schema_accepts_partial_data_and_pairs_coordinates():
     update = AdminLocationUpdate(name="Updated name")
     assert update.model_dump(exclude_unset=True) == {"name": "Updated name"}
@@ -832,6 +992,13 @@ def test_admin_location_update_schema_accepts_partial_data_and_pairs_coordinates
     update = AdminLocationUpdate(latitude=43.0, longitude=40.0)
     assert update.latitude == 43.0
     assert update.longitude == 40.0
+
+
+def test_admin_location_update_rounds_coordinates():
+    update = AdminLocationUpdate(latitude=43.1234567891, longitude=40.9876543219)
+
+    assert update.latitude == 43.123457
+    assert update.longitude == 40.987654
 
 
 def test_admin_location_update_openapi_exposes_patch_endpoint():
